@@ -31,3 +31,11 @@ pub const NOT_MERGEABLE: &str = formatcp!(
     ⚠️ This PR cannot be fast-forward merged. Please rebase your branch.\n\
     "
 );
+
+pub const MERGED_EXTERNALLY: &str = formatcp!(
+    "\
+    ### ⏩ {NAME}\n\
+    \n\
+    ℹ️ This PR has been merged outside of {NAME}.\n\
+    "
+);

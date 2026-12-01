@@ -9,7 +9,8 @@ use std::sync::Arc;
 use tracing::{info, warn};
 
 use crate::AppData;
-use crate::messages::{CHECKED, MERGED, NOT_MERGEABLE, UNCHECKED};
+use crate::comment_state::desired_body;
+use crate::messages::{CHECKED, MERGED, MERGED_EXTERNALLY, UNCHECKED};
 use crate::octocrab_ext::{FastForwardStatus, OctocrabExt};
 
 /// Handles issue comment webhook events
@@ -88,13 +89,12 @@ pub async fn issue_comment_handler(context: Context, extra: Arc<AppData>) -> Res
         .context("Failed to check if PR is mergeable")?;
 
     match is_mergeable {
-        FastForwardStatus::NotMergeable => match body.as_str() {
-            NOT_MERGEABLE => {}
-            _ => {
-                info!("PR #{} is not mergeable, updating comment", pr_number);
-                update_comment(&client, repository, comment_id, NOT_MERGEABLE).await?;
+        FastForwardStatus::NotMergeable | FastForwardStatus::Merged => {
+            if let Some(new_body) = desired_body(&is_mergeable, &body) {
+                info!("PR #{} is {:?}, updating comment", pr_number, is_mergeable);
+                update_comment(&client, repository, comment_id, new_body).await?;
             }
-        },
+        }
 
         FastForwardStatus::Mergeable => {
             match body.as_str() {
@@ -102,8 +102,8 @@ pub async fn issue_comment_handler(context: Context, extra: Arc<AppData>) -> Res
                     handle_merge_request(&client, repository, &pr, comment_id, pr_number, pr_url)
                         .await?;
                 }
-                UNCHECKED => {
-                    // Comment is already in the correct state
+                UNCHECKED | MERGED | MERGED_EXTERNALLY => {
+                    // Already in the correct state, or terminal
                 }
                 _ => {
                     // Restore the original message if it has been modified
@@ -112,8 +112,6 @@ pub async fn issue_comment_handler(context: Context, extra: Arc<AppData>) -> Res
                 }
             }
         }
-
-        FastForwardStatus::Merged => {}
     }
 
     Ok(())

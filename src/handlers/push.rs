@@ -5,8 +5,8 @@ use std::sync::Arc;
 use tracing::{info, warn};
 
 use crate::AppData;
-use crate::messages::{NOT_MERGEABLE, UNCHECKED};
-use crate::octocrab_ext::{FastForwardStatus, OctocrabExt};
+use crate::comment_state::sync_bot_comments;
+use crate::octocrab_ext::OctocrabExt;
 
 pub async fn push_handler(context: Context, extra: Arc<AppData>) -> anyhow::Result<()> {
     info!("Received push event");
@@ -41,6 +41,11 @@ pub async fn push_handler(context: Context, extra: Arc<AppData>) -> anyhow::Resu
 
     info!("Push to: {owner}/{name}:{push_ref}");
 
+    let Some(branch) = push_ref.strip_prefix("refs/heads/") else {
+        info!("Push ref {push_ref} is not a branch, ignoring");
+        return Ok(());
+    };
+
     let client = match context.installation_client().await? {
         Some(client) => client,
         None => {
@@ -57,7 +62,7 @@ pub async fn push_handler(context: Context, extra: Arc<AppData>) -> anyhow::Resu
         .pulls(owner, name)
         .list()
         .state(State::Open)
-        .base(push_ref)
+        .base(branch)
         .per_page(100)
         .send()
         .await?;
@@ -66,7 +71,7 @@ pub async fn push_handler(context: Context, extra: Arc<AppData>) -> anyhow::Resu
         .pulls(owner, name)
         .list()
         .state(State::Open)
-        .head(format!("{owner}:{push_ref}"))
+        .head(format!("{owner}:{branch}"))
         .per_page(100)
         .send()
         .await?;
@@ -78,43 +83,8 @@ pub async fn push_handler(context: Context, extra: Arc<AppData>) -> anyhow::Resu
     {
         info!("Processing pull request: {}", pr.number);
 
-        let is_mergeable = client.fast_forward_mergeable(owner, name, &pr).await?;
-        let issue_handler = client.issues_by_id(repo.id);
-
-        let comments = issue_handler
-            .list_comments(pr.number)
-            .per_page(100)
-            .send()
-            .await?;
-
-        // Find and update bot comments if needed
-        for comment in comments {
-            if comment.user.id != extra.bot_user_id {
-                continue;
-            }
-
-            let comment_body = match &comment.body {
-                Some(body) => body.as_str(),
-                None => continue,
-            };
-
-            let needs_update = (is_mergeable == FastForwardStatus::NotMergeable
-                && comment_body != NOT_MERGEABLE)
-                || (is_mergeable == FastForwardStatus::Mergeable && comment_body != UNCHECKED);
-
-            if needs_update {
-                let new_body = if is_mergeable == FastForwardStatus::NotMergeable {
-                    NOT_MERGEABLE
-                } else {
-                    UNCHECKED
-                };
-                issue_handler.update_comment(comment.id, new_body).await?;
-                info!(
-                    "Updated comment {} on PR {} with: {}",
-                    comment.id, pr.number, new_body
-                );
-            }
-        }
+        let status = client.fast_forward_mergeable(owner, name, &pr).await?;
+        sync_bot_comments(&client, repo.id, pr.number, &status, extra.bot_user_id).await?;
     }
 
     Ok(())

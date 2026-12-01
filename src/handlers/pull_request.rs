@@ -6,10 +6,11 @@ use std::sync::Arc;
 use tracing::{info, warn};
 
 use crate::AppData;
+use crate::comment_state::sync_bot_comments;
 use crate::messages::{NOT_MERGEABLE, UNCHECKED};
 use crate::octocrab_ext::{FastForwardStatus, OctocrabExt};
 
-pub async fn pull_request_handler(context: Context, _: Arc<AppData>) -> anyhow::Result<()> {
+pub async fn pull_request_handler(context: Context, extra: Arc<AppData>) -> anyhow::Result<()> {
     info!("Received pull request event");
 
     let event = match context.event() {
@@ -50,18 +51,17 @@ pub async fn pull_request_handler(context: Context, _: Arc<AppData>) -> anyhow::
             .unwrap_or("(no title)")
     );
 
-    if !matches!(payload.action, PullRequestWebhookEventAction::Opened) {
-        // Only handle opened PRs
+    let is_opened = matches!(payload.action, PullRequestWebhookEventAction::Opened);
+    let is_merged_close = matches!(payload.action, PullRequestWebhookEventAction::Closed)
+        && payload.pull_request.merged == Some(true);
+
+    if !is_opened && !is_merged_close {
         return Ok(());
     }
 
     let pr = &payload.pull_request;
     let pr_number = pr.number;
-    let repo_id = event
-        .repository
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("Repository information missing from event"))?
-        .id;
+    let repo_id = repo.id;
 
     let client = match context.installation_client().await? {
         Some(client) => client,
@@ -70,6 +70,18 @@ pub async fn pull_request_handler(context: Context, _: Arc<AppData>) -> anyhow::
             return Ok(());
         }
     };
+
+    if is_merged_close {
+        // Don't compare: the head branch may have been deleted
+        return sync_bot_comments(
+            &client,
+            repo_id,
+            pr_number,
+            &FastForwardStatus::Merged,
+            extra.bot_user_id,
+        )
+        .await;
+    }
 
     let comment_body = match client.fast_forward_mergeable(owner, name, pr).await? {
         FastForwardStatus::Mergeable => UNCHECKED,

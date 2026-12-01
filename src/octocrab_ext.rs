@@ -5,7 +5,7 @@ use octofer::octocrab::Octocrab;
 use serde_json::json;
 use tracing::info;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FastForwardStatus {
     Mergeable,
     Merged,

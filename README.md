@@ -11,6 +11,7 @@ This app automates fast-forward merges for pull requests, making it easy to main
 - **Automatic Comment**: When a pull request is opened, the app automatically posts a comment containing an interactive checkbox
 - **One-Click Merge**: Simply check the checkbox in the comment to trigger a fast-forward merge of the PR
 - **Real-Time Status Updates**: The app continuously monitors the PR and updates the comment if the branch is no longer fast-forward mergeable
+- **External Merge Detection**: If the PR gets merged outside of PureFF (its branch ends up included in the base branch), the comment is updated accordingly
 - **Clear Feedback**: Users are informed when fast-forward merge is not possible (e.g., when rebasing is required)
 
 ### How It Works

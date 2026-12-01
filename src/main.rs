@@ -5,6 +5,7 @@ use pid1::Pid1Settings;
 use std::sync::Arc;
 use tracing::info;
 
+mod comment_state;
 mod handlers;
 mod messages;
 mod octocrab_ext;
